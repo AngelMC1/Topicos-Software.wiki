@@ -1,9 +1,3 @@
-Perfecto. Te lo adapto exactamente al proyecto de ustedes (**Ropium Casual – Procesamiento de Órdenes**) manteniendo el mismo estilo académico, formal y estructurado para la Wiki.
-
-Puedes copiar y pegar esto directamente.
-
----
-
 # 1) Selección del Candidato
 
 **Funcionalidad crítica seleccionada:** Procesar Orden (Checkout)
