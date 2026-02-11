@@ -1,7 +1,9 @@
 1) Selección del candidato 
 
 Funcionalidad crítica seleccionada: Crear Reserva 
+
 Justificación: Elegimos este flujo porque es un caso de uso con varias reglas de negocio (validación de fechas, disponibilidad y notificación), ideal para demostrar una arquitectura desacoplada aplicando Builder + Factory desde cero.
+
 Objetivo del refactor: transformar este flujo a una implementación más profesional aplicando Arquitectura Limpia + SOLID + Patrones Creacionales (Builder + Factory), sin tener que refactorizar toda la aplicación.
 
 Implementación del Patrón Creacional
