@@ -1,1 +1,1 @@
-**Modulo Checkout
+**Modulo Checkout**
