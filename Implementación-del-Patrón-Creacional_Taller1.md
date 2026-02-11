@@ -1,83 +1,143 @@
-1) Selección del candidato 
+# 1) Selección del Candidato
 
-Funcionalidad crítica seleccionada: Crear Reserva 
+**Funcionalidad crítica seleccionada:** Crear Orden (Checkout)
 
-Justificación: Elegimos este flujo porque es un caso de uso con varias reglas de negocio (validación de fechas, disponibilidad y notificación), ideal para demostrar una arquitectura desacoplada aplicando Builder + Factory desde cero.
+**Justificación:**
+Elegimos este flujo porque concentra reglas de negocio reales: validación del request (email, dirección, items), cálculo del total (subtotal + fee de importación + envío), construcción/persistencia consistente de la orden y notificación de confirmación. Es el caso de uso más transaccional del sistema y permite demostrar desacoplamiento aplicando Builder + Factory.
 
-Objetivo del refactor: transformar este flujo a una implementación más profesional aplicando Arquitectura Limpia + SOLID + Patrones Creacionales (Builder + Factory), sin tener que refactorizar toda la aplicación.
+**Objetivo del refactor:**
+Transformar el flujo de checkout a una implementación profesional aplicando separación por capas + SOLID + patrones creacionales (Builder + Factory), sin refactorizar toda la aplicación.
 
-Implementación del Patrón Creacional
+---
 
-Módulo: Procesamiento de Reservas
-Problema: La creación de reservas estaba mezclada en la vista: validación de fechas, verificación en BD y notificación.
-Solución Arquitectónica: Se refactorizó el flujo aplicando Arquitectura Limpia:
+# Implementación del Patrón Creacional
 
-Service Layer: ReservaService orquesta el caso de uso. 
+## Módulo: Procesamiento de Órdenes (Checkout)
 
-Factory: build_notificador() decide MOCK vs REAL según ENV_TYPE. 
+### Solución Arquitectónica (como quedó en el repo)
 
-Builder: ReservaBuilder construye paso a paso con Fluent Interface y valida disponibilidad antes de guardar.
+- **Interface (CBV):** `PlaceOrderView` recibe el JSON y delega el caso de uso.
+- **Service Layer:** `OrderService` orquesta el caso de uso (reglas de negocio + cálculo de totales).
+- **Builder (domain/):** `OrderBuilder` construye la orden paso a paso (Fluent Interface) y valida antes de persistir (`full_clean()`).
+- **Factory (infra/):** `NotifierFactory` decide `MOCK` vs `REAL` según `ENV_TYPE`.
 
-Diagrama de interacción (Vista → Servicio → Builder)
+---
+
+## Diagrama de interacción (Vista → Servicio → Builder → Factory)
 
 ```mermaid
 sequenceDiagram
-    participant V as View (CBV)
-    participant S as ReservaService
-    participant B as ReservaBuilder
-    participant R as ReservaRepository
-    participant N as Notificador (Factory)
-    V->>S: crear_reserva(usuario, data)
-    S->>B: para_usuario().en_fechas().con_recurso()
-    B->>R: esta_disponible(recurso, inicio, fin)
-    B->>R: save(reserva)
-    S->>N: enviar_confirmacion(reserva)
-    S-->>V: reserva creada
-```
+    participant V as PlaceOrderView (CBV)
+    participant S as OrderService
+    participant B as OrderBuilder
+    participant F as NotifierFactory
+    participant N as Notifier (MOCK/REAL)
 
-Diagrama de clases (simple)
+    V->>S: create_order(CreateOrderRequest)
+    S->>S: calcular subtotal/import_fee/shipping/total
+    S->>B: for_customer().with_items().ship_to().with_pricing()
+    B-->>S: Order guardada
+    S->>F: create() segun ENV_TYPE
+    F-->>S: Notifier
+    S->>N: send_order_confirmation(order)
+    S-->>V: JSON {order_id, status}
+````
+
+---
+
+## Diagrama de clases (simple)
 
 ```mermaid
 classDiagram
-    class CrearReservaView
-    class ReservaService
-    class ReservaBuilder
-    class ReservaRepository
-    class NotificadorBase
-    class NotificadorMock
-    class NotificadorEmailReal
-    CrearReservaView --> ReservaService
-    ReservaService --> ReservaBuilder
-    ReservaBuilder --> ReservaRepository
-    ReservaService --> NotificadorBase
-    NotificadorBase <|-- NotificadorMock
-    NotificadorBase <|-- NotificadorEmailReal
+    class PlaceOrderView
+    class OrderService
+    class OrderBuilder
+    class NotifierFactory
+    class Notifier
+    class ConsoleNotifier
+    class EmailNotifier
+
+    PlaceOrderView --> OrderService
+    OrderService --> OrderBuilder
+    OrderService --> Notifier
+    NotifierFactory --> Notifier
+    Notifier <|-- ConsoleNotifier
+    Notifier <|-- EmailNotifier
 ```
 
-Justificación (decisiones de diseño)
+---
 
-SRP: La vista solo captura request y delega al service. 
-DI: ReservaService recibe builder y notificador inyectados desde factories.py. 
-Builder: asegura validez del objeto antes de .save() y usa Fluent Interface. 
-Factory: permite cambiar comportamiento por entorno (ENV_TYPE=MOCK/REAL) sin tocar el service.
+## Justificación (Decisiones de Diseño)
+
+**SRP:** la vista solo maneja HTTP y delega al service.
+**DI/DIP:** `OrderService` permite inyectar `Notifier` o resolverlo con Factory.
+**Builder:** asegura que la orden sea válida antes de guardar.
+**Factory:** cambia el comportamiento por entorno (`ENV_TYPE=MOCK/REAL`) sin modificar el service.
+
+---
 
 ## Snippet clave
 
 ```python
-# services.py
-def crear_reserva(self, usuario, data):
-    reserva = (
-        self.builder
-            .para_usuario(usuario)
-            .en_fechas(data["inicio"], data["fin"])
-            .build()
-    )
-    self.notificador.enviar_confirmacion(reserva)
-    return reserva
-```markdown
-## Estructura por capas
+order = (
+    OrderBuilder()
+    .for_customer(req.customer_email)
+    .with_items(items_input)
+    .ship_to(req.address)
+    .with_pricing(pricing)
+    .build_and_save()
+)
 
-- **Interface:** `CrearReservaView` (CBV). Solo recibe el request y llama al Service.
-- **Application:** `ReservaService` (services.py). Contiene el caso de uso `crear_reserva`.
-- **Domain:** `ReservaBuilder` (builders.py). Construye y valida la Reserva antes de persistir.
-- **Infra:** `ReservaRepository`, `Notificador` y `Factory` (factories.py). Acceso a datos + dependencia externa configurable por `ENV_TYPE`.
+self.notifier.send_order_confirmation(
+    OrderConfirmationData(order_id=order.id, user_email=order.customer_email, total=str(order.total))
+)
+```
+
+---
+
+## Cómo probar (PowerShell)
+
+### POST (UTF-8)
+
+```powershell
+$json = @{
+  customer_email = "cliente@ropium.com"
+  items = @(
+    @{ product_id = 1; qty = 1 },
+    @{ product_id = 2; qty = 2 }
+  )
+  address = @{
+    city = "Medellín"
+    address_line = "Calle 123 #45-67"
+  }
+} | ConvertTo-Json -Depth 5
+
+$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/checkout/place-order/" `
+  -Body $bytes `
+  -ContentType "application/json; charset=utf-8"
+```
+
+### MOCK
+
+```powershell
+$env:ENV_TYPE="MOCK"
+```
+
+### REAL
+
+```powershell
+$env:ENV_TYPE="REAL"
+```
+
+
+
+
+
+
+
+
+
+
