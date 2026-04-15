@@ -57,5 +57,5 @@ Con esta separación se espera:
 flowchart LR
     Cliente --> Nginx
     Nginx -->|/api/products/| Django
-    Nginx -->|/api/orders/{id}/| Django
+    Nginx -->|/api/orders/id/| Django
     Nginx -->|/api/v2/checkout/place-order/| Flask
